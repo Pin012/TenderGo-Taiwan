@@ -5,7 +5,7 @@ export function buildSearchUrl(baseUrl: string, startYmd: string, endYmd: string
   const params: Record<string, string> = {
     pageSize: '100',
     pageIndex: String(pageIndex),
-    firstSearch: 'true',
+    firstSearch: 'false',
     searchType: 'basic',
     isBinding: 'N',
     isLogIn: 'N',

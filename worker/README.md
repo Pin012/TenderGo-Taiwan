@@ -247,8 +247,8 @@ npx wrangler d1 execute tendergo-db --remote --command "PRAGMA table_info(tender
 - **手動觸發**：呼叫 `/api/admin/run-crawl?token=...`。
 
 ### 2) 抓取流程
-1. 使用 **Asia/Taipei（台北時區）** 計算「今日日期」（固定時區）。
-2. 只用今日日期組搜尋 URL（`tenderStartDate = tenderEndDate = 今日`，`pageSize=100`）。
+1. 使用 `CRAWL_TIMEZONE` 計算抓取日期；預設為 **Asia/Taipei（台北時區）**。
+2. 使用 `CRAWL_DAYS_WINDOW` 組搜尋區間；目前預設抓「今天往前推 7 天」的日期區間，包含今天。
 3. 用固定 header 抓 HTML。
 4. 解析表格欄位並轉成結構化資料。
 5. 寫入 D1（`INSERT OR IGNORE`，重複資料會忽略）。
@@ -258,8 +258,8 @@ npx wrangler d1 execute tendergo-db --remote --command "PRAGMA table_info(tender
 - 會從 `pageIndex=1` 開始逐頁抓，直到頁面無資料或筆數小於 100 才停止。
 
 ### 4) 是否已抓到「所有當日公告」
-- 目前策略是「只抓當日公告」，不抓過去日期。
-- 若來源網站分頁規則不變，理論上可覆蓋所有當日分頁資料。
+- 目前策略是依 `CRAWL_DAYS_WINDOW` 抓日期區間；預設 `7` 天，且結束日為今天。
+- 若來源網站分頁規則不變，理論上可覆蓋該日期區間內的分頁資料。
 - **需確認**：來源站是否有額外隱藏條件/反爬驗證導致漏頁。
 
 ### 5) 防爬機制的實務處理
