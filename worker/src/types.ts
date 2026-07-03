@@ -30,3 +30,18 @@ export type CrawlStats = {
   ignored: number;
   failed: number;
 };
+
+export type FetchDiagnostics = {
+  url: string;
+  attempts: number;
+  status: number;
+  ok: boolean;
+  responseLength: number;
+};
+
+export type PageDiagnostics = {
+  pageIndex: number;
+  url: string;
+  fetch: FetchDiagnostics;
+  parsedCount: number;
+};

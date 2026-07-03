@@ -1,10 +1,12 @@
-import type { Env, CrawlStats, ParsedTender } from '../types';
-import { toYmd } from '../utils/date';
+import type { Env, CrawlStats, PageDiagnostics, ParsedTender } from '../types';
+import { getRange, toYmd } from '../utils/date';
 import { buildSearchUrl } from '../crawler/buildSearchUrl';
 import { fetchTenderHtml } from '../crawler/fetchTenderHtml';
 import { parseTenderTable } from '../crawler/parseTenderTable';
 import { getDb } from '../db/client';
 import { insertTenders } from '../db/tenderRepo';
+import { getWindowDays } from '../config';
+import { logError, logInfo } from '../utils/logger';
 
 const PAGE_SIZE = 100;
 
@@ -12,24 +14,43 @@ function wait(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-export async function crawlAndStore(env: Env): Promise<{ stats: CrawlStats; fetchedDate: string; url: string }> {
-  const today = toYmd(new Date(), 'Asia/Taipei');
+export async function crawlAndStore(env: Env): Promise<{ stats: CrawlStats; fetchedDate: string; dateRange: { start: string; end: string }; url: string; diagnostics: PageDiagnostics[] }> {
+  const runId = crypto.randomUUID();
+  const timeZone = env.CRAWL_TIMEZONE || 'Asia/Taipei';
+  const today = toYmd(new Date(), timeZone);
+  const dateRange = getRange(getWindowDays(env), timeZone);
+  logInfo(runId, 'crawl_started', { dateRange, timeZone });
 
   const allParsed: ParsedTender[] = [];
+  const diagnostics: PageDiagnostics[] = [];
   let pageIndex = 1;
   let lastUrl = '';
 
   while (true) {
-    const url = buildSearchUrl(env.TENDER_BASE_URL, today, today, pageIndex);
+    const url = buildSearchUrl(env.TENDER_BASE_URL, dateRange.start, dateRange.end, pageIndex);
     lastUrl = url;
-    const html = await fetchTenderHtml(url);
-    const parsed = await parseTenderTable(html, url);
+    let html = '';
+    try {
+      const result = await fetchTenderHtml(url);
+      html = result.html;
+      const parsed = await parseTenderTable(html, url);
+      diagnostics.push({
+        pageIndex,
+        url,
+        fetch: result.diagnostics,
+        parsedCount: parsed.length
+      });
+      logInfo(runId, 'crawl_page_parsed', diagnostics[diagnostics.length - 1]);
 
-    if (parsed.length === 0) break;
+      if (parsed.length === 0) break;
 
-    allParsed.push(...parsed);
+      allParsed.push(...parsed);
 
-    if (parsed.length < PAGE_SIZE) break;
+      if (parsed.length < PAGE_SIZE) break;
+    } catch (error) {
+      logError(runId, 'crawl_page_failed', { pageIndex, url, error: String(error), responseLength: html.length });
+      throw error;
+    }
 
     pageIndex += 1;
     const delayMs = 200 + Math.floor(Math.random() * 500);
@@ -37,5 +58,6 @@ export async function crawlAndStore(env: Env): Promise<{ stats: CrawlStats; fetc
   }
 
   const stats = await insertTenders(getDb(env), allParsed, today);
-  return { stats, fetchedDate: today, url: lastUrl };
+  logInfo(runId, 'crawl_finished', { stats, fetchedDate: today, dateRange, pageCount: diagnostics.length });
+  return { stats, fetchedDate: today, dateRange, url: lastUrl, diagnostics };
 }
