@@ -8,8 +8,6 @@ import { insertTenders } from '../db/tenderRepo';
 import { getWindowDays } from '../config';
 import { logError, logInfo } from '../utils/logger';
 
-const PAGE_SIZE = 100;
-
 function wait(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -25,6 +23,7 @@ export async function crawlAndStore(env: Env): Promise<{ stats: CrawlStats; fetc
   const diagnostics: PageDiagnostics[] = [];
   let pageIndex = 1;
   let lastUrl = '';
+  const seenPages = new Set<string>();
 
   while (true) {
     const url = buildSearchUrl(env.TENDER_BASE_URL, dateRange.start, dateRange.end, pageIndex);
@@ -44,9 +43,13 @@ export async function crawlAndStore(env: Env): Promise<{ stats: CrawlStats; fetc
 
       if (parsed.length === 0) break;
 
-      allParsed.push(...parsed);
+      // PCC does not honour the old pageIndex/pageSize pair consistently. Stop
+      // if it returns an earlier displaytag page again, rather than looping.
+      const pageSignature = parsed.map((tender) => tender.sourceHash).join('|');
+      if (seenPages.has(pageSignature)) break;
+      seenPages.add(pageSignature);
 
-      if (parsed.length < PAGE_SIZE) break;
+      allParsed.push(...parsed);
     } catch (error) {
       logError(runId, 'crawl_page_failed', { pageIndex, url, error: String(error), responseLength: html.length });
       throw error;

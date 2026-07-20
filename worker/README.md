@@ -5,12 +5,14 @@
 
 ---
 
-## A. 先講清楚你到底要登入什麼
+## A. 先講清楚要準備哪兩種 Token
 
-你要登入的是：**Cloudflare 帳號（給 Wrangler 使用）**。  
-用途：讓 `wrangler` 有權限建立/更新 Worker、操作 D1。
+本專案不使用 `npx wrangler login`，改用 Cloudflare API Token，避免 Codespaces 的瀏覽器授權回呼失敗。
 
-你不是要登入 GitHub，也不是登入前端網站。
+兩種 Token 用途不同，不可混用：
+
+1. `CLOUDFLARE_API_TOKEN`：讓 Wrangler 部署 Worker、操作 D1；在 Cloudflare Dashboard 建立。
+2. `ADMIN_RUN_TOKEN`：部署後呼叫 `/api/admin/run-crawl` 的管理密碼；由你自己產生，再存成 Worker secret。
 
 ---
 
@@ -21,7 +23,7 @@
 1. `name`：你的 Worker 名稱（可沿用 `tendergo-worker`）
 2. `database_name`：資料庫名稱（預設 `tendergo-db`）
 3. `database_id`：**必須是你 Cloudflare D1 的真實 ID**，不能是 `CHANGE_ME_DATABASE_ID`
-4. `ADMIN_RUN_TOKEN`：先放本機開發值（例如 `dev-change-me-please`），正式環境會再用 secret 覆蓋
+4. `ADMIN_RUN_TOKEN` 不要寫進 `wrangler.toml`；正式環境要在下方 Step 7 使用 Cloudflare secret 設定
 
 > 如果你目前「只有 DB，還沒有 Worker」，沒關係。第一次 `wrangler deploy` 會自動建立 Worker。
 
@@ -43,22 +45,46 @@ cd /workspace/TenderGo-Taiwan/worker
 npm install
 ```
 
-### Step 3) 登入 Cloudflare（Codespaces 必用）
+### Step 3) 在 Cloudflare Dashboard 建立 API Token
+
+1. 瀏覽器開啟 [Cloudflare Dashboard](https://dash.cloudflare.com/)，登入管理這個 Worker/D1 的帳號。
+2. 點右上角個人圖示 → **My Profile** → **API Tokens** → **Create Token** → **Create Custom Token**。
+3. Token name 填 `TenderGo Wrangler`。
+4. Permissions 依序加入：
+   - `Account` / `Workers Scripts` / `Edit`
+   - `Account` / `D1` / `Edit`
+   - `Account` / `Account Settings` / `Read`
+   - `User` / `User Details` / `Read`
+5. Account Resources 選 `Include` / `Specific account`，再選擇實際放置 TenderGo 的 Cloudflare 帳號。
+6. Client IP Address Filtering 和 TTL 若沒有公司資安要求就保持空白；若有要求，請依公司規範設定（需確認）。
+7. 按 **Continue to summary**，確認後按 **Create Token**。
+8. 立刻複製畫面顯示的 Token；Cloudflare 關閉頁面後不會再顯示完整值。
+
+### Step 4) 把 Cloudflare API Token 放入目前終端機
+
+回到 Codespaces 終端機，執行：
 
 ```bash
-npx wrangler login --browser=false --callback-host 0.0.0.0 --callback-port 8976
+read -rsp "請貼上 CLOUDFLARE_API_TOKEN：" CLOUDFLARE_API_TOKEN; echo
+export CLOUDFLARE_API_TOKEN
 ```
 
-授權完成後立刻驗證：
+輸入時畫面不會顯示字元，貼完直接按 Enter。這只對目前終端機有效；關閉終端機後要重新執行。
+
+驗證 Token：
 
 ```bash
 npx wrangler whoami
 ```
 
 - 有顯示你的 Cloudflare 使用者資訊 = 成功
-- 失敗就不要往下做，先把登入解決
+- 顯示權限不足 = 回 Cloudflare Dashboard 檢查 Step 3 的四項權限與 Account Resources
+- 顯示沒有 Token = 確認變數存在：`test -n "$CLOUDFLARE_API_TOKEN" && echo "Token 已載入"`
+- 驗證失敗就不要往下做
 
-### Step 4) 檢查你填的 `database_id`
+> 不要把 Cloudflare API Token 寫入 `wrangler.toml`、README、Git commit 或聊天訊息。
+
+### Step 5) 檢查你填的 `database_id`
 
 ```bash
 cat wrangler.toml
@@ -66,7 +92,7 @@ cat wrangler.toml
 
 確認 `database_id` 不是 `CHANGE_ME_DATABASE_ID`。
 
-### Step 5) 套用 D1 migration（遠端正式 DB）
+### Step 6) 套用 D1 migration（遠端正式 DB）
 
 ```bash
 npx wrangler d1 migrations apply tendergo-db --remote
@@ -74,38 +100,90 @@ npx wrangler d1 migrations apply tendergo-db --remote
 
 > 這行成功，代表資料表已建立在 Cloudflare D1。
 
-### Step 6) 設定正式 secret（覆蓋 `ADMIN_RUN_TOKEN`）
+### Step 7) 設定正式 secret `ADMIN_RUN_TOKEN`
+
+先在終端機產生一組隨機 token：
+
+```bash
+node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+```
+
+1. 複製終端機顯示的完整 64 字元字串，暫時貼到你自己的密碼管理工具。
+2. 執行以下指令：
 
 ```bash
 npx wrangler secret put ADMIN_RUN_TOKEN
 ```
 
-輸入你自己的長字串 token。
+3. 看到輸入提示後，貼上剛才的 64 字元字串並按 Enter。
+4. 這個值不會顯示在 `wrangler.toml`，也不能從 Cloudflare 讀回；遺失時請重新設定一組。
 
-### Step 7) 部署 Worker（若不存在會自動建立）
+### Step 8) 部署 Worker（若不存在會自動建立）
 
 ```bash
 npm run deploy
 ```
 
-### Step 8) 驗證正式 API
+部署成功後，終端機會顯示類似：
 
-```bash
-curl "https://<你的-worker-name>.workers.dev/api/health"
+```text
+https://tendergo-worker.<你的-workers.dev 子網域>.workers.dev
 ```
 
-`<你的-worker-name>` 要和 `wrangler.toml` 的 `name` 一樣。
+請複製終端機實際顯示的完整網址；不要直接照抄上面的示意網址。
 
-### Step 9) 手動觸發一次爬蟲
+### Step 9) 驗證正式 API
 
 ```bash
-curl "https://<你的-worker-name>.workers.dev/api/admin/run-crawl?token=<你剛設定的ADMIN_RUN_TOKEN>"
+curl "<Step 8 顯示的完整網址>/api/health"
 ```
 
-### Step 10) 查詢是否有資料
+看到包含 `"ok":true` 的 JSON 才繼續下一步。如果不知道網址，也可以到 **Cloudflare Dashboard → Workers & Pages → tendergo-worker → Settings → Domains & Routes** 查看 `workers.dev` 網址。
+
+### Step 10) 手動觸發一次爬蟲
+
+先在同一個終端機執行下面兩行。第一行輸入 Step 7 保存的 token 時，畫面不會顯示字元，貼完直接按 Enter：
 
 ```bash
-curl "https://<你的-worker-name>.workers.dev/api/tenders?page=1&pageSize=5"
+read -rsp "請貼上 ADMIN_RUN_TOKEN：" ADMIN_RUN_TOKEN; echo
+curl --get "<Step 8 顯示的完整網址>/api/admin/run-crawl" \
+  --data-urlencode "token=$ADMIN_RUN_TOKEN"
+```
+
+> `--data-urlencode` 會安全處理 token 內的特殊字元；不要把尖括號 `< >` 留在實際指令中。
+
+成功時會回傳 `"ok":true`，並包含：
+
+- `stats.inserted`：本次新增筆數
+- `stats.ignored`：資料庫已有、因此略過的筆數
+- `stats.failed`：寫入失敗筆數
+- `diagnostics`：每頁的 HTTP 狀態、回應長度與解析筆數
+
+常見結果：
+
+- 回傳 `401` / `Invalid token`：你輸入的值和 Cloudflare secret 不一致。重新執行 Step 7、Step 8，再試 Step 10。
+- 回傳 `"ok":true` 但 `inserted: 0`：不一定是失敗，可能資料已存在；接著執行 Step 11 與下方狀態查詢。
+- 回傳 `Fetch failed`：來源採購網拒絕或逾時。請保存完整 JSON/錯誤內容供除錯，此項需確認實際 HTTP 狀態。
+
+### Step 11) 查詢是否有資料
+
+```bash
+curl --get "<Step 8 顯示的完整網址>/api/tenders" \
+  --data-urlencode "page=1" \
+  --data-urlencode "pageSize=5"
+```
+
+再確認最近一次成功寫入的日期、筆數與三筆樣本：
+
+```bash
+curl --get "<Step 8 顯示的完整網址>/api/admin/crawl-status" \
+  --data-urlencode "token=$ADMIN_RUN_TOKEN"
+```
+
+看到 `"hasData":true` 且 `"latestCount"` 大於 `0`，才代表爬蟲已成功寫入 D1。完成後清除終端機中的 token 變數：
+
+```bash
+unset ADMIN_RUN_TOKEN CLOUDFLARE_API_TOKEN
 ```
 
 ---
@@ -118,7 +196,7 @@ curl "https://<你的-worker-name>.workers.dev/api/tenders?page=1&pageSize=5"
 npx wrangler d1 create tendergo-db
 ```
 
-執行後把回傳的 `database_id` 貼回 `wrangler.toml`，再回到 Step 5。
+執行後把回傳的 `database_id` 貼回 `wrangler.toml`，再回到 Step 6。
 
 ---
 
@@ -132,21 +210,24 @@ npx wrangler d1 create tendergo-db
 
 ---
 
-## F. 一次貼上版（已有 database_id 的人）
+## F. 一次貼上版（已完成 Step 3 且已有 database_id）
+
+先準備 Cloudflare Dashboard 建立的 API Token，再貼上以下指令。過程中會分別要求輸入 `CLOUDFLARE_API_TOKEN` 與 `ADMIN_RUN_TOKEN`：
 
 ```bash
 cd /workspace/TenderGo-Taiwan/worker
 npm install
-npx wrangler login --browser=false --callback-host 0.0.0.0 --callback-port 8976
+read -rsp "請貼上 CLOUDFLARE_API_TOKEN：" CLOUDFLARE_API_TOKEN; echo
+export CLOUDFLARE_API_TOKEN
 npx wrangler whoami
 cat wrangler.toml
 npx wrangler d1 migrations apply tendergo-db --remote
+node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 npx wrangler secret put ADMIN_RUN_TOKEN
 npm run deploy
-curl "https://<你的-worker-name>.workers.dev/api/health"
-curl "https://<你的-worker-name>.workers.dev/api/admin/run-crawl?token=<你剛設定的ADMIN_RUN_TOKEN>"
-curl "https://<你的-worker-name>.workers.dev/api/tenders?page=1&pageSize=5"
 ```
+
+部署後的 API 呼叫請依 Step 9～11 操作，避免把 token 明文留在 shell history。
 
 ---
 
@@ -154,43 +235,42 @@ curl "https://<你的-worker-name>.workers.dev/api/tenders?page=1&pageSize=5"
 
 - Worker 專案 deploy 指令：`wrangler deploy`（由 `npm run deploy` 呼叫）
 - Worker 專案 dev 指令：`wrangler dev`
-- `worker/package.json` 內 wrangler 版本：`^4.15.2`（你本機跑到 `4.90.0` 也可相容）
+- `worker/package.json` 宣告 wrangler `^4.15.2`，目前 `package-lock.json` 實際鎖定 `4.90.1`
 
 ---
 
 ## 快速指令總表（可直接複製）
 
+> 僅適用於已依 Step 3 建立 Cloudflare API Token、且 `wrangler.toml` 已填入真實 `database_id` 的情況。
+
 ```bash
-cd worker
+cd /workspace/TenderGo-Taiwan/worker
 npm install
-npx wrangler login --browser=false
-npx wrangler d1 create tendergo-db
-npx wrangler secret put ADMIN_RUN_TOKEN
-npx wrangler d1 migrations apply tendergo-db --local
+read -rsp "請貼上 CLOUDFLARE_API_TOKEN：" CLOUDFLARE_API_TOKEN; echo
+export CLOUDFLARE_API_TOKEN
+npx wrangler whoami
 npx wrangler d1 migrations apply tendergo-db --remote
-# 第一次 deploy 會自動建立 worker
+npx wrangler secret put ADMIN_RUN_TOKEN
 npm run deploy
-# 本機開發
-npm run dev
-# 新開終端機測試
-curl "http://127.0.0.1:8787/api/health"
-curl "http://127.0.0.1:8787/api/admin/run-crawl?token=你的ADMIN_RUN_TOKEN"
-curl "http://127.0.0.1:8787/api/tenders?page=1&pageSize=5"
-npm run deploy
-curl "https://<你的-worker>.workers.dev/api/health"
 ```
 
+接著依 Step 9～11 使用部署輸出的真實網址驗證、觸發爬蟲及查詢 D1。
 
 ## H. 如何確認「有抓到結構化資料」
 
 完成 deploy 後，請依序執行：
 
 ```bash
+read -rp "請貼上部署後的完整 Worker 網址（不要加結尾 /）：" WORKER_URL
+read -rsp "請貼上 ADMIN_RUN_TOKEN：" ADMIN_RUN_TOKEN; echo
+
 # 1) 先觸發一次爬蟲
-curl "https://<你的-worker-name>.workers.dev/api/admin/run-crawl?token=<ADMIN_RUN_TOKEN>"
+curl --get "$WORKER_URL/api/admin/run-crawl" \
+  --data-urlencode "token=$ADMIN_RUN_TOKEN"
 
 # 2) 查最近一次抓取狀態（含筆數 + 範例欄位）
-curl "https://<你的-worker-name>.workers.dev/api/admin/crawl-status?token=<ADMIN_RUN_TOKEN>"
+curl --get "$WORKER_URL/api/admin/crawl-status" \
+  --data-urlencode "token=$ADMIN_RUN_TOKEN"
 ```
 
 `crawl-status` 會回傳：
@@ -249,13 +329,14 @@ npx wrangler d1 execute tendergo-db --remote --command "PRAGMA table_info(tender
 ### 2) 抓取流程
 1. 使用 `CRAWL_TIMEZONE` 計算抓取日期；預設為 **Asia/Taipei（台北時區）**。
 2. 使用 `CRAWL_DAYS_WINDOW` 組搜尋區間；目前預設抓「今天往前推 7 天」的日期區間，包含今天。
-3. 用固定 header 抓 HTML。
-4. 解析表格欄位並轉成結構化資料。
+3. 用瀏覽器相容 header 抓 HTML，遇到暫時性錯誤最多重試 5 次。
+4. 只解析結果表格 `#tpam`，並把欄位轉成結構化資料。
 5. 寫入 D1（`INSERT OR IGNORE`，重複資料會忽略）。
 
-### 3) 一次抓幾筆
-- 每頁固定 `pageSize=100`。
-- 會從 `pageIndex=1` 開始逐頁抓，直到頁面無資料或筆數小於 100 才停止。
+### 3) 分頁方式
+- 採用採購網 displaytag 參數 `d-49738-p`，從第 1 頁開始逐頁抓取。
+- 第一頁送出 `firstSearch=true`，後續頁送出 `firstSearch=false`。
+- 抓到空頁或來源站重複回傳已抓過的頁面時停止，避免漏掉不足 100 筆的有效頁面或無限翻頁。
 
 ### 4) 是否已抓到「所有當日公告」
 - 目前策略是依 `CRAWL_DAYS_WINDOW` 抓日期區間；預設 `7` 天，且結束日為今天。
