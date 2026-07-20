@@ -82,6 +82,7 @@ const EXPLORE_SECTIONS = [
 
 export default function App() {
   const [tenders, setTenders] = useState<Tender[]>([]);
+  const [announcementType, setAnnouncementType] = useState<'tender' | 'award'>('tender');
   const [activeTab, setActiveTab] = useState('search');
   const [searchQuery, setSearchQuery] = useState('');
   const [activeQuickFilter, setActiveQuickFilter] = useState('今日標案');
@@ -214,17 +215,18 @@ export default function App() {
   // Simulate initial data fetch
   useEffect(() => {
     let isMounted = true;
+    setIsInitialLoading(true);
 
     const fetchTenders = async () => {
       try {
         const today = getTodayInTaipei();
-        const response = await fetch(`${API_BASE_URL}/api/tenders?date=${today}&page=1&pageSize=100`);
+        const response = await fetch(`${API_BASE_URL}/api/tenders?announcementType=${announcementType}&date=${today}&page=1&pageSize=100`);
         if (!response.ok) throw new Error(`Fetch failed: ${response.status}`);
         const data = await response.json() as { items?: Array<Record<string, unknown>> };
         const items = Array.isArray(data.items) ? data.items : [];
         let mapped = items.map(mapApiTenderToUiTender).filter((item): item is Tender => item !== null);
         if (mapped.length === 0) {
-          const fallbackResponse = await fetch(`${API_BASE_URL}/api/tenders?page=1&pageSize=100`);
+          const fallbackResponse = await fetch(`${API_BASE_URL}/api/tenders?announcementType=${announcementType}&page=1&pageSize=100`);
           if (fallbackResponse.ok) {
             const fallbackData = await fallbackResponse.json() as { items?: Array<Record<string, unknown>> };
             const fallbackItems = Array.isArray(fallbackData.items) ? fallbackData.items : [];
@@ -240,7 +242,7 @@ export default function App() {
         if (!isMounted) return;
 
         if (ENABLE_MOCK_FALLBACK) {
-          setTenders(MOCK_TENDERS);
+          setTenders(MOCK_TENDERS.filter((tender) => announcementType === 'award' ? tender.status !== '招標中' : tender.status === '招標中'));
           setDataSource('mock');
         } else {
           setTenders([]);
@@ -255,7 +257,7 @@ export default function App() {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [announcementType]);
 
   const filteredTenders = useMemo(() => {
     const now = new Date(getTodayInTaipei());
@@ -277,7 +279,7 @@ export default function App() {
       if (advancedFilters.minBudget && tender.budget < Number(advancedFilters.minBudget)) return false;
       if (advancedFilters.maxBudget && tender.budget > Number(advancedFilters.maxBudget)) return false;
 
-      if (activeQuickFilter === '今日標案') {
+      if (activeQuickFilter === '今日標案' || activeQuickFilter === '今日決標') {
         const today = getTodayInTaipei();
         return tender.publishDate === today || tender.fetchedDate === today;
       }
@@ -307,7 +309,7 @@ export default function App() {
   }, [searchQuery, activeQuickFilter, tenders, advancedFilters, savedDefaultButtonName, savedConditions]);
 
   const trackedTenders = useMemo(() => {
-    return tenders.filter(tender => trackingIds.has(tender.id));
+    return tenders.filter(tender => trackingIds.has(getTenderRecordKey(tender)) || trackingIds.has(tender.id));
   }, [trackingIds, tenders]);
 
   const handleTrack = (id: string) => {
@@ -350,6 +352,12 @@ export default function App() {
       <div className="max-w-md mx-auto min-h-screen shadow-xl bg-white flex flex-col relative overflow-hidden pb-20">
         {activeTab === 'search' && (
           <SearchHeader
+            announcementType={announcementType}
+            onAnnouncementTypeChange={(type) => {
+              setAnnouncementType(type);
+              setActiveQuickFilter(type === 'award' ? '今日決標' : '今日標案');
+              setSelectedTender(null);
+            }}
             searchQuery={searchQuery}
             setSearchQuery={setSearchQuery}
             onAdvancedFilterClick={() => setIsFilterOpen(true)}
@@ -390,7 +398,7 @@ export default function App() {
             {activeTab === 'search' && (
               <motion.div key="search-content" initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.98 }} transition={{ duration: 0.2 }}>
                 {filteredTenders.length > 0 ? filteredTenders.map(tender => (
-                  <TenderCard key={tender.id} tender={tender} onClick={() => setSelectedTender(tender)} onTrack={() => handleTrack(tender.id)} isTracking={trackingIds.has(tender.id)} />
+                  <TenderCard key={getTenderRecordKey(tender)} tender={tender} onClick={() => setSelectedTender(tender)} onTrack={() => handleTrack(getTenderRecordKey(tender))} isTracking={trackingIds.has(getTenderRecordKey(tender)) || trackingIds.has(tender.id)} />
                 )) : (
                   <div className="text-center py-20 flex flex-col items-center gap-4">
                     <div className="w-16 h-16 bg-white rounded-2xl border border-slate-100 flex items-center justify-center text-slate-300 shadow-sm"><LayoutGrid size={32} /></div>
@@ -403,7 +411,7 @@ export default function App() {
             {activeTab === 'tracking' && (
               <motion.div key="tracking-content" initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.98 }} transition={{ duration: 0.2 }}>
                 {trackedTenders.length > 0 ? trackedTenders.map(tender => (
-                  <TenderCard key={tender.id} tender={tender} onClick={() => setSelectedTender(tender)} onTrack={() => handleTrack(tender.id)} isTracking={true} />
+                  <TenderCard key={getTenderRecordKey(tender)} tender={tender} onClick={() => setSelectedTender(tender)} onTrack={() => handleTrack(getTenderRecordKey(tender))} isTracking={true} />
                 )) : (
                   <div className="text-center py-20 flex flex-col items-center gap-4">
                     <div className="w-16 h-16 bg-white rounded-2xl border border-slate-100 flex items-center justify-center text-[#003366]/20 shadow-sm"><ClipboardList size={32} /></div>
@@ -454,7 +462,7 @@ export default function App() {
 
         <BottomNav activeTab={activeTab} setActiveTab={setActiveTab} />
 
-        <TenderDetail tender={selectedTender} onClose={() => setSelectedTender(null)} onTrack={() => handleTrack(selectedTender?.id || '')} isTracking={trackingIds.has(selectedTender?.id || '')} />
+        <TenderDetail tender={selectedTender} onClose={() => setSelectedTender(null)} onTrack={() => selectedTender && handleTrack(getTenderRecordKey(selectedTender))} isTracking={selectedTender ? trackingIds.has(getTenderRecordKey(selectedTender)) || trackingIds.has(selectedTender.id) : false} />
 
         <FilterOverlay
           isOpen={isFilterOpen}
@@ -621,7 +629,9 @@ function mapApiTenderToUiTender(item: Record<string, unknown>): Tender | null {
   const endDate = typeof item.end_date === 'string' && item.end_date ? item.end_date : publishDate;
   const fetchedDate = normalizeDateFromApi(item.fetched_date);
   const type = typeof item.bidding_method === 'string' && item.bidding_method.trim() ? item.bidding_method : '未分類';
-  const status = normalizeStatus(item.award_status);
+  const announcementType = item.announcement_type === 'award' ? 'award' : 'tender';
+  const status = announcementType === 'tender' ? '招標中' : normalizeStatus(item.award_status);
+  const awardAmount = typeof item.award_amount_value === 'number' ? item.award_amount_value : undefined;
 
   return {
     id: tenderId,
@@ -636,7 +646,15 @@ function mapApiTenderToUiTender(item: Record<string, unknown>): Tender | null {
     location: '全台',
     description: undefined,
     fetchedDate: fetchedDate ?? undefined,
+    announcementType,
+    awardAmount,
+    sourceHash: typeof item.source_hash === 'string' ? item.source_hash : undefined,
+    sourceUrl: typeof item.source_url === 'string' ? item.source_url : undefined,
   };
+}
+
+function getTenderRecordKey(tender: Tender): string {
+  return [tender.id, tender.announcementType ?? 'tender', tender.sourceHash ?? 'current'].join(':');
 }
 
 function normalizeStatus(raw: unknown): Tender['status'] {

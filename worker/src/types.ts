@@ -7,6 +7,7 @@ export type Env = {
 };
 
 export type ParsedTender = {
+  announcementType: 'tender' | 'award';
   tenderId: string;
   title: string | null;
   agency: string | null;
@@ -40,6 +41,7 @@ export type FetchDiagnostics = {
 };
 
 export type PageDiagnostics = {
+  announcementType: 'tender' | 'award';
   pageIndex: number;
   url: string;
   fetch: FetchDiagnostics;

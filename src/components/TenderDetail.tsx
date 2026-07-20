@@ -16,6 +16,7 @@ interface TenderDetailProps {
 
 export default function TenderDetail({ tender, onClose, onTrack, isTracking }: TenderDetailProps) {
   if (!tender) return null;
+  const isAward = tender.announcementType === 'award';
 
   const formatCurrency = (amount: number) => {
     return new Intl.NumberFormat('zh-TW', {
@@ -64,8 +65,8 @@ export default function TenderDetail({ tender, onClose, onTrack, isTracking }: T
 
             <div className="grid grid-cols-2 gap-3 mb-6">
               <div className="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm">
-                <div className="text-[10px] text-slate-400 uppercase font-bold mb-1">預算金額</div>
-                <div className="text-lg font-bold text-red-600">{formatCurrency(tender.budget)}</div>
+                <div className="text-[10px] text-slate-400 uppercase font-bold mb-1">{isAward ? '決標金額' : '預算金額'}</div>
+                <div className="text-lg font-bold text-red-600">{formatCurrency(isAward ? (tender.awardAmount ?? 0) : tender.budget)}</div>
               </div>
               <div className="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm">
                 <div className="text-[10px] text-slate-400 uppercase font-bold mb-1">招標方式</div>
@@ -80,7 +81,7 @@ export default function TenderDetail({ tender, onClose, onTrack, isTracking }: T
                   <InfoItem icon={Building2} label="招標機關" value={tender.orgName} />
                   <InfoItem icon={MapPin} label="履約地點" value={tender.location} />
                   <InfoItem icon={Calendar} label="公告日期" value={tender.publishDate} />
-                  <InfoItem icon={Calendar} label="截止投標" value={tender.endDate} />
+                  {!isAward && <InfoItem icon={Calendar} label="截止投標" value={tender.endDate} />}
                 </div>
               </div>
 
@@ -93,7 +94,7 @@ export default function TenderDetail({ tender, onClose, onTrack, isTracking }: T
 
               <div className="pt-4">
                 <a
-                  href={`https://web.pcc.gov.tw/tps/tpam/main/tps/tpam/tpam_search_result.do?searchMode=common&method=search&searchTarget=0&jobNo=${tender.id}`}
+                  href={tender.sourceUrl || `https://web.pcc.gov.tw/tps/tpam/main/tps/tpam/tpam_search_result.do?searchMode=common&method=search&searchTarget=0&jobNo=${tender.id}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="w-full flex items-center justify-center gap-2 bg-[#003366] text-white font-bold py-4 rounded-2xl hover:bg-[#2c5282] transition-all shadow-lg shadow-blue-900/10 active:scale-[0.98]"

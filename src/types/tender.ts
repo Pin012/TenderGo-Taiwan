@@ -18,4 +18,8 @@ export interface Tender {
   location: string;        // 履約地點
   description?: string;    // 詳細說明（選填）
   fetchedDate?: string;    // 系統抓取日期（YYYY-MM-DD）
+  announcementType?: 'tender' | 'award'; // 公告類型
+  awardAmount?: number;    // 決標金額
+  sourceHash?: string;     // 公告版本識別值
+  sourceUrl?: string;      // 採購網公告網址
 }

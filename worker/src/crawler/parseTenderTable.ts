@@ -12,6 +12,15 @@ function normalizeHeader(text: string): string {
   return text.replace(/\s+/g, '').toLowerCase();
 }
 
+function normalizePccDate(text: string | null): string | null {
+  if (!text) return null;
+  const match = text.trim().match(/^(\d{3,4})[/-](\d{1,2})[/-](\d{1,2})/);
+  if (!match) return text;
+  const rawYear = Number(match[1]);
+  const year = rawYear < 1911 ? rawYear + 1911 : rawYear;
+  return `${year}-${match[2].padStart(2, '0')}-${match[3].padStart(2, '0')}`;
+}
+
 function findHeaderIndex(headers: string[], aliases: string[], fallbackIndex: number): number {
   for (const alias of aliases) {
     const idx = headers.findIndex((h) => h.includes(normalizeHeader(alias)));
@@ -100,6 +109,7 @@ export async function parseTenderTable(html: string, sourceUrl: string): Promise
     const title = (idxTitle === idxTenderId ? parsedTenderCell.title : (tds[idxTitle] ?? null)) ?? null;
 
     out.push({
+      announcementType: 'tender',
       tenderId,
       title,
       serialNo: tds[idxSerialNo] ?? null,
@@ -108,8 +118,8 @@ export async function parseTenderTable(html: string, sourceUrl: string): Promise
       amountText: tds[idxAmount] ?? null,
       amountValue: toAmount(tds[idxAmount] ?? null),
       tenderType: tds[idxTenderType] ?? null,
-      startDate: tds[idxStartDate] ?? null,
-      endDate: tds[idxEndDate] ?? null,
+      startDate: normalizePccDate(tds[idxStartDate] ?? null),
+      endDate: normalizePccDate(tds[idxEndDate] ?? null),
       awardStatus: idxAwardStatus >= 0 ? (tds[idxAwardStatus] ?? null) : null,
       awardAmountText: idxAwardAmount >= 0 ? (tds[idxAwardAmount] ?? null) : null,
       awardAmountValue: idxAwardAmount >= 0 ? toAmount(tds[idxAwardAmount] ?? null) : null,
@@ -120,4 +130,54 @@ export async function parseTenderTable(html: string, sourceUrl: string): Promise
   }
 
   return out.filter((x) => x.tenderId);
+}
+
+function absolutePccUrl(href: string | null, sourceUrl: string): string {
+  return href ? new URL(href, sourceUrl).toString() : sourceUrl;
+}
+
+export async function parseAwardTable(html: string, sourceUrl: string): Promise<ParsedTender[]> {
+  const { document } = parseHTML(html);
+  const table = document.querySelector('#atm');
+  if (!table) return [];
+
+  const rows = [...table.querySelectorAll('tbody > tr')];
+  const out: ParsedTender[] = [];
+  for (const row of rows) {
+    const cells = [...row.querySelectorAll(':scope > td')];
+    if (cells.length < 9) continue;
+
+    const texts = cells.map((cell) => cell.textContent?.replace(/\s+/g, ' ').trim() ?? '');
+    const link = cells[2].querySelector('a[href]');
+    const title = link?.getAttribute('title')?.trim() || link?.textContent?.trim() || null;
+    const combinedCaseText = texts[2] ?? '';
+    const tenderId = title && combinedCaseText.endsWith(title)
+      ? combinedCaseText.slice(0, -title.length).trim()
+      : combinedCaseText;
+    if (!tenderId) continue;
+
+    const sourceHash = await sha256Hex(texts.join('|'));
+    const awardNotice = texts[7] || '';
+    const unableAward = texts[8] || '';
+    out.push({
+      announcementType: 'award',
+      tenderId,
+      title,
+      agency: texts[1] || null,
+      serialNo: texts[0] || null,
+      biddingMethod: texts[3] || null,
+      amountText: null,
+      amountValue: null,
+      tenderType: texts[4] || null,
+      startDate: normalizePccDate(texts[5] || null),
+      endDate: null,
+      awardStatus: [awardNotice, unableAward].filter(Boolean).join('／') || '決標',
+      awardAmountText: texts[6] || null,
+      awardAmountValue: toAmount(texts[6] || null),
+      winningVendor: null,
+      sourceUrl: absolutePccUrl(link?.getAttribute('href') ?? null, sourceUrl),
+      sourceHash
+    });
+  }
+  return out;
 }

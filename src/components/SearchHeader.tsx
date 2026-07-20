@@ -6,6 +6,8 @@
 import { Search, SlidersHorizontal, X } from 'lucide-react';
 
 interface SearchFiltersProps {
+  announcementType: 'tender' | 'award';
+  onAnnouncementTypeChange: (type: 'tender' | 'award') => void;
   searchQuery: string;
   setSearchQuery: (query: string) => void;
   onAdvancedFilterClick: () => void;
@@ -17,9 +19,9 @@ interface SearchFiltersProps {
   customButtons: string[];
 }
 
-const QUICK_FILTER_TAGS = ['今日標案'];
-
 export default function SearchHeader({
+  announcementType,
+  onAnnouncementTypeChange,
   searchQuery,
   setSearchQuery,
   onAdvancedFilterClick,
@@ -30,7 +32,7 @@ export default function SearchHeader({
   onCustomButtonLongPress,
   customButtons,
 }: SearchFiltersProps) {
-  const quickFilterTags = [...customButtons, ...QUICK_FILTER_TAGS];
+  const quickFilterTags = [...customButtons, announcementType === 'award' ? '今日決標' : '今日標案'];
   return (
     <div className="sticky top-0 z-40 bg-[#003366] text-white pt-6 pb-4 px-4 shadow-md">
       <div className="max-w-md mx-auto space-y-4">
@@ -73,6 +75,27 @@ export default function SearchHeader({
               </span>
             )}
           </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-1 rounded-xl bg-white/10 p-1" aria-label="公告類型">
+          {([
+            { value: 'tender', label: '招標公告' },
+            { value: 'award', label: '決標公告' },
+          ] as const).map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              onClick={() => onAnnouncementTypeChange(option.value)}
+              aria-pressed={announcementType === option.value}
+              className={`rounded-lg px-3 py-2 text-xs font-bold transition-colors ${
+                announcementType === option.value
+                  ? 'bg-white text-[#003366] shadow-sm'
+                  : 'text-white/75 hover:bg-white/10'
+              }`}
+            >
+              {option.label}
+            </button>
+          ))}
         </div>
         
         <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-hide no-scrollbar">

@@ -7,7 +7,10 @@ const querySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
   agency: z.string().optional(),
-  keyword: z.string().optional()
+  keyword: z.string().optional(),
+  announcementType: z.enum(['tender', 'award']).optional(),
+  publishedFrom: z.string().optional(),
+  publishedTo: z.string().optional()
 });
 
 export const tenderRoute = new Hono<{ Bindings: Env }>();
@@ -22,6 +25,9 @@ tenderRoute.get('/api/tenders', async (c) => {
   const where: string[] = [];
   const binds: unknown[] = [];
   if (q.date) { where.push('fetched_date = ?'); binds.push(q.date); }
+  if (q.announcementType) { where.push('announcement_type = ?'); binds.push(q.announcementType); }
+  if (q.publishedFrom) { where.push("date(replace(start_date, '/', '-')) >= date(?)"); binds.push(q.publishedFrom); }
+  if (q.publishedTo) { where.push("date(replace(start_date, '/', '-')) <= date(?)"); binds.push(q.publishedTo); }
   if (q.agency) { where.push('agency LIKE ?'); binds.push(`%${q.agency}%`); }
   if (q.keyword) { where.push('(title LIKE ? OR tender_id LIKE ?)'); binds.push(`%${q.keyword}%`, `%${q.keyword}%`); }
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
