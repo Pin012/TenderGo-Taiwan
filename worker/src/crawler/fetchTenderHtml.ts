@@ -1,6 +1,6 @@
 import type { FetchDiagnostics } from '../types';
 
-const MAX_ATTEMPTS = 3;
+const MAX_ATTEMPTS = 5;
 const RETRY_STATUSES = new Set([429, 500, 502, 503, 504]);
 
 function wait(ms: number): Promise<void> {
@@ -8,7 +8,7 @@ function wait(ms: number): Promise<void> {
 }
 
 function getBackoffMs(attempt: number): number {
-  const baseMs = 500 * 2 ** (attempt - 1);
+  const baseMs = 2_000 * 2 ** (attempt - 1);
   const jitterMs = Math.floor(Math.random() * 250);
   return baseMs + jitterMs;
 }
@@ -22,9 +22,11 @@ export async function fetchTenderHtml(url: string): Promise<{ html: string; diag
     try {
       const response = await fetch(url, {
         headers: {
-          'user-agent': 'TenderGoBot/1.0',
-          'accept-language': 'zh-TW,zh;q=0.9'
-        }
+          'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36',
+          accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          'accept-language': 'zh-TW,zh;q=0.9,en;q=0.8'
+        },
+        signal: AbortSignal.timeout(30_000)
       });
       lastStatus = response.status;
       const html = await response.text();

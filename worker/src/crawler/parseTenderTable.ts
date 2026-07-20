@@ -67,7 +67,9 @@ function findHeaderRowIndex(rows: Array<{ querySelectorAll: (selector: string) =
 
 export async function parseTenderTable(html: string, sourceUrl: string): Promise<ParsedTender[]> {
   const { document } = parseHTML(html);
-  const rows = [...document.querySelectorAll('table tr')];
+  // PCC's result table is #tpam. Restricting the selector avoids treating
+  // navigation/layout tables as tenders when the page structure changes.
+  const rows = [...document.querySelectorAll('#tpam tr')];
   if (rows.length < 2) return [];
 
   const headerRowIndex = findHeaderRowIndex(rows);

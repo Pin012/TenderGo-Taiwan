@@ -2,10 +2,12 @@ import { ymdToPcc } from '../utils/date';
 
 export function buildSearchUrl(baseUrl: string, startYmd: string, endYmd: string, pageIndex = 1): string {
   const url = new URL(baseUrl);
+  // TENDER_BASE_URL may still contain parameters from an older deployment.
+  // Rebuild the PCC query from scratch so stale pageIndex/pageSize values cannot
+  // override the displaytag pagination parameter used by the current site.
+  url.search = '';
   const params: Record<string, string> = {
-    pageSize: '100',
-    pageIndex: String(pageIndex),
-    firstSearch: 'false',
+    firstSearch: pageIndex === 1 ? 'true' : 'false',
     searchType: 'basic',
     isBinding: 'N',
     isLogIn: 'N',
@@ -20,7 +22,8 @@ export function buildSearchUrl(baseUrl: string, startYmd: string, endYmd: string
     tenderStartDate: ymdToPcc(startYmd),
     tenderEndDate: ymdToPcc(endYmd),
     radProctrgCate: '',
-    policyAdvocacy: ''
+    policyAdvocacy: '',
+    'd-49738-p': String(pageIndex)
   };
   Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v));
   return url.toString();
