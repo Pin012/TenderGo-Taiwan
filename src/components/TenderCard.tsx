@@ -15,6 +15,8 @@ interface TenderCardProps {
 }
 
 export default function TenderCard({ tender, onClick, onTrack, isTracking }: TenderCardProps) {
+  const isAward = tender.announcementType === 'award';
+  const displayedAmount = isAward ? (tender.awardAmount ?? 0) : tender.budget;
   const getStatusStyle = (status: string) => {
     switch (status) {
       case '招標中': return 'bg-[#c6f6d5] text-[#22543d]';
@@ -62,8 +64,8 @@ export default function TenderCard({ tender, onClick, onTrack, isTracking }: Ten
           
           <div className="flex items-center justify-between mt-3">
             <div className="flex flex-col">
-              <span className="text-[10px] text-slate-400 uppercase font-bold">預算金額</span>
-              <span className="text-red-600 font-bold text-base">{formatCurrency(tender.budget)}</span>
+              <span className="text-[10px] text-slate-400 uppercase font-bold">{isAward ? '決標金額' : '預算金額'}</span>
+              <span className="text-red-600 font-bold text-base">{formatCurrency(displayedAmount)}</span>
             </div>
             
             <button
@@ -88,7 +90,7 @@ export default function TenderCard({ tender, onClick, onTrack, isTracking }: Ten
         <div className="flex items-center gap-3 text-[10px] text-slate-400">
           <div className="flex items-center gap-1">
             <Calendar size={12} />
-            <span>截止: {tender.endDate}</span>
+            <span>{isAward ? '公告' : '截止'}: {isAward ? tender.publishDate : tender.endDate}</span>
           </div>
         </div>
         <div className="flex items-center text-[#003366] text-[11px] font-bold" onClick={onClick}>

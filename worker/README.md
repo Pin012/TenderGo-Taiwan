@@ -285,6 +285,7 @@ curl --get "$WORKER_URL/api/admin/crawl-status" \
 ## I. 目前會抓到哪些欄位？（對應 DB 制式欄位）
 
 爬蟲解析後，會寫入 `tenders` 這些欄位：
+- `announcement_type`（`tender` 招標公告／`award` 決標公告）
 - `tender_id`
 - `title`
 - `agency`
@@ -330,11 +331,11 @@ npx wrangler d1 execute tendergo-db --remote --command "PRAGMA table_info(tender
 1. 使用 `CRAWL_TIMEZONE` 計算抓取日期；預設為 **Asia/Taipei（台北時區）**。
 2. 使用 `CRAWL_DAYS_WINDOW` 組搜尋區間；目前預設抓「今天往前推 7 天」的日期區間，包含今天。
 3. 用瀏覽器相容 header 抓 HTML，遇到暫時性錯誤最多重試 5 次。
-4. 只解析結果表格 `#tpam`，並把欄位轉成結構化資料。
+4. 依序查詢並解析招標結果表格 `#tpam` 與決標結果表格 `#atm`。
 5. 寫入 D1（`INSERT OR IGNORE`，重複資料會忽略）。
 
 ### 3) 分頁方式
-- 採用採購網 displaytag 參數 `d-49738-p`，從第 1 頁開始逐頁抓取。
+- 招標公告採用 `d-49738-p`，決標公告採用 `d-16396-p`，兩者各自從第 1 頁開始逐頁抓取。
 - 第一頁送出 `firstSearch=true`，後續頁送出 `firstSearch=false`。
 - 抓到空頁或來源站重複回傳已抓過的頁面時停止，避免漏掉不足 100 筆的有效頁面或無限翻頁。
 
@@ -354,5 +355,32 @@ npx wrangler d1 execute tendergo-db --remote --command "PRAGMA table_info(tender
 
 
 ### 6) 去重規則
-- DB 以 `tender_id + title` 做唯一鍵。
-- 一天內多次排程重抓時，重複資料會被 `INSERT OR IGNORE` 忽略，只保留唯一值。
+- DB 以 `tender_id + title + announcement_type + source_hash` 識別一個公告版本。
+- 同一公告內容未改變時，`INSERT OR IGNORE` 會略過；內容改變時會保留新的 `source_hash` 版本。
+- 招標與決標公告使用不同 `announcement_type`，因此相同案號與標題不會互相覆蓋。
+
+### 7) 查不同刊登日期與公告類型
+
+以下指令要在已完成本文件 Step 1～9、且手上已有實際 Worker 網址後執行：
+
+```bash
+read -rp "請貼上部署後的完整 Worker 網址（不要加結尾 /）：" WORKER_URL
+
+# 查 2026-07-01 到 2026-07-20 的招標公告
+curl --get "$WORKER_URL/api/tenders" \
+  --data-urlencode "announcementType=tender" \
+  --data-urlencode "publishedFrom=2026-07-01" \
+  --data-urlencode "publishedTo=2026-07-20" \
+  --data-urlencode "page=1" \
+  --data-urlencode "pageSize=20"
+
+# 查同一日期區間的決標公告
+curl --get "$WORKER_URL/api/tenders" \
+  --data-urlencode "announcementType=award" \
+  --data-urlencode "publishedFrom=2026-07-01" \
+  --data-urlencode "publishedTo=2026-07-20" \
+  --data-urlencode "page=1" \
+  --data-urlencode "pageSize=20"
+```
+
+`publishedFrom`、`publishedTo` 是採購網公告日期；既有 `date=YYYY-MM-DD` 仍代表系統抓取日期，兩者不可混用。

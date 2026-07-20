@@ -1,8 +1,8 @@
 import type { Env, CrawlStats, PageDiagnostics, ParsedTender } from '../types';
 import { getRange, toYmd } from '../utils/date';
-import { buildSearchUrl } from '../crawler/buildSearchUrl';
+import { buildAwardSearchUrl, buildSearchUrl } from '../crawler/buildSearchUrl';
 import { fetchTenderHtml } from '../crawler/fetchTenderHtml';
-import { parseTenderTable } from '../crawler/parseTenderTable';
+import { parseAwardTable, parseTenderTable } from '../crawler/parseTenderTable';
 import { getDb } from '../db/client';
 import { insertTenders } from '../db/tenderRepo';
 import { getWindowDays } from '../config';
@@ -21,43 +21,48 @@ export async function crawlAndStore(env: Env): Promise<{ stats: CrawlStats; fetc
 
   const allParsed: ParsedTender[] = [];
   const diagnostics: PageDiagnostics[] = [];
-  let pageIndex = 1;
   let lastUrl = '';
-  const seenPages = new Set<string>();
 
-  while (true) {
-    const url = buildSearchUrl(env.TENDER_BASE_URL, dateRange.start, dateRange.end, pageIndex);
-    lastUrl = url;
-    let html = '';
-    try {
-      const result = await fetchTenderHtml(url);
-      html = result.html;
-      const parsed = await parseTenderTable(html, url);
-      diagnostics.push({
-        pageIndex,
-        url,
-        fetch: result.diagnostics,
-        parsedCount: parsed.length
-      });
-      logInfo(runId, 'crawl_page_parsed', diagnostics[diagnostics.length - 1]);
+  const sources = [
+    { announcementType: 'tender' as const, buildUrl: buildSearchUrl, parse: parseTenderTable },
+    { announcementType: 'award' as const, buildUrl: buildAwardSearchUrl, parse: parseAwardTable }
+  ];
 
-      if (parsed.length === 0) break;
+  for (const source of sources) {
+    let pageIndex = 1;
+    const seenPages = new Set<string>();
+    while (true) {
+      const url = source.buildUrl(env.TENDER_BASE_URL, dateRange.start, dateRange.end, pageIndex);
+      lastUrl = url;
+      let html = '';
+      try {
+        const result = await fetchTenderHtml(url);
+        html = result.html;
+        const parsed = await source.parse(html, url);
+        diagnostics.push({
+          announcementType: source.announcementType,
+          pageIndex,
+          url,
+          fetch: result.diagnostics,
+          parsedCount: parsed.length
+        });
+        logInfo(runId, 'crawl_page_parsed', diagnostics[diagnostics.length - 1]);
+        if (parsed.length === 0) break;
 
-      // PCC does not honour the old pageIndex/pageSize pair consistently. Stop
-      // if it returns an earlier displaytag page again, rather than looping.
-      const pageSignature = parsed.map((tender) => tender.sourceHash).join('|');
-      if (seenPages.has(pageSignature)) break;
-      seenPages.add(pageSignature);
+        const pageSignature = parsed.map((tender) => tender.sourceHash).join('|');
+        if (seenPages.has(pageSignature)) break;
+        seenPages.add(pageSignature);
+        allParsed.push(...parsed);
+      } catch (error) {
+        logError(runId, 'crawl_page_failed', { announcementType: source.announcementType, pageIndex, url, error: String(error), responseLength: html.length });
+        // 招標與決標是獨立來源；其中一個暫時失敗時，仍保存另一個
+        // 已完成解析的結果，下次排程再補抓失敗來源。
+        break;
+      }
 
-      allParsed.push(...parsed);
-    } catch (error) {
-      logError(runId, 'crawl_page_failed', { pageIndex, url, error: String(error), responseLength: html.length });
-      throw error;
+      pageIndex += 1;
+      await wait(200 + Math.floor(Math.random() * 500));
     }
-
-    pageIndex += 1;
-    const delayMs = 200 + Math.floor(Math.random() * 500);
-    await wait(delayMs);
   }
 
   const stats = await insertTenders(getDb(env), allParsed, today);
