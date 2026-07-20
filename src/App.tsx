@@ -27,6 +27,21 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? '';
 console.log('API_BASE_URL =', API_BASE_URL);
 const ENABLE_MOCK_FALLBACK = import.meta.env.VITE_ENABLE_MOCK_FALLBACK === 'true';
 
+type TenderApiResponse = { items?: Array<Record<string, unknown>> };
+
+async function fetchTenderItems(path: string): Promise<Array<Record<string, unknown>>> {
+  const response = await fetch(`${API_BASE_URL}${path}`);
+  if (!response.ok) throw new Error(`Fetch failed: ${response.status}`);
+  const data = await response.json() as TenderApiResponse;
+  return Array.isArray(data.items) ? data.items : [];
+}
+
+function matchesAnnouncementType(item: Record<string, unknown>, type: 'tender' | 'award'): boolean {
+  // 舊版 API 沒有 announcement_type；這些既有資料都是招標公告。
+  const itemType = item.announcement_type === 'award' ? 'award' : 'tender';
+  return itemType === type;
+}
+
 function getTodayInTaipei(): string {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Taipei',
@@ -221,20 +236,27 @@ export default function App() {
     const fetchTenders = async () => {
       try {
         const today = getTodayInTaipei();
-        const response = await fetch(`${API_BASE_URL}/api/tenders?announcementType=${announcementType}&date=${today}&page=1&pageSize=100`);
-        if (!response.ok) throw new Error(`Fetch failed: ${response.status}`);
-        const data = await response.json() as { items?: Array<Record<string, unknown>> };
-        const items = Array.isArray(data.items) ? data.items : [];
+        const query = `date=${today}&page=1&pageSize=100`;
+        let items: Array<Record<string, unknown>> = [];
+
+        try {
+          items = await fetchTenderItems(`/api/tenders?announcementType=${announcementType}&${query}`);
+        } catch (error) {
+          // 前端可能比 Worker 先部署；先相容尚未支援 announcementType 的 API，避免整頁清空。
+          console.warn('Typed tender query unavailable, retrying compatible query:', error);
+        }
+
+        if (items.length === 0) {
+          const compatibleItems = await fetchTenderItems(`/api/tenders?${query}`);
+          items = compatibleItems.filter((item) => matchesAnnouncementType(item, announcementType));
+        }
+
         let mapped = items.map(mapApiTenderToUiTender).filter((item): item is Tender => item !== null);
         let usedLatestFallback = false;
         if (mapped.length === 0) {
-          const fallbackResponse = await fetch(`${API_BASE_URL}/api/tenders?announcementType=${announcementType}&page=1&pageSize=100`);
-          if (fallbackResponse.ok) {
-            const fallbackData = await fallbackResponse.json() as { items?: Array<Record<string, unknown>> };
-            const fallbackItems = Array.isArray(fallbackData.items) ? fallbackData.items : [];
-            mapped = fallbackItems.map(mapApiTenderToUiTender).filter((item): item is Tender => item !== null);
-            usedLatestFallback = mapped.length > 0;
-          }
+          const fallbackItems = await fetchTenderItems(`/api/tenders?announcementType=${announcementType}&page=1&pageSize=100`);
+          mapped = fallbackItems.map(mapApiTenderToUiTender).filter((item): item is Tender => item !== null);
+          usedLatestFallback = mapped.length > 0;
         }
         if (isMounted) {
           setTenders(mapped);
