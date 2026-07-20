@@ -94,7 +94,8 @@ export default function App() {
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [isConditionOpen, setIsConditionOpen] = useState(false);
   const [editingConditionName, setEditingConditionName] = useState<string | null>(null);
-    const [dataSource, setDataSource] = useState<'api' | 'mock'>('api');
+  const [dataSource, setDataSource] = useState<'api' | 'mock'>('api');
+  const [isLatestFallback, setIsLatestFallback] = useState(false);
   const [settingsPanel, setSettingsPanel] = useState<'login' | 'profile' | null>(null);
 
   const [notificationEnabled, setNotificationEnabled] = useState<boolean>(() => {
@@ -225,17 +226,20 @@ export default function App() {
         const data = await response.json() as { items?: Array<Record<string, unknown>> };
         const items = Array.isArray(data.items) ? data.items : [];
         let mapped = items.map(mapApiTenderToUiTender).filter((item): item is Tender => item !== null);
+        let usedLatestFallback = false;
         if (mapped.length === 0) {
           const fallbackResponse = await fetch(`${API_BASE_URL}/api/tenders?announcementType=${announcementType}&page=1&pageSize=100`);
           if (fallbackResponse.ok) {
             const fallbackData = await fallbackResponse.json() as { items?: Array<Record<string, unknown>> };
             const fallbackItems = Array.isArray(fallbackData.items) ? fallbackData.items : [];
             mapped = fallbackItems.map(mapApiTenderToUiTender).filter((item): item is Tender => item !== null);
+            usedLatestFallback = mapped.length > 0;
           }
         }
         if (isMounted) {
           setTenders(mapped);
           setDataSource('api');
+          setIsLatestFallback(usedLatestFallback);
         }
       } catch (error) {
         console.warn('Tender API unavailable:', error);
@@ -244,9 +248,11 @@ export default function App() {
         if (ENABLE_MOCK_FALLBACK) {
           setTenders(MOCK_TENDERS.filter((tender) => announcementType === 'award' ? tender.status !== '招標中' : tender.status === '招標中'));
           setDataSource('mock');
+          setIsLatestFallback(false);
         } else {
           setTenders([]);
           setDataSource('api');
+          setIsLatestFallback(false);
         }
       } finally {
         if (isMounted) setIsInitialLoading(false);
@@ -280,6 +286,8 @@ export default function App() {
       if (advancedFilters.maxBudget && tender.budget > Number(advancedFilters.maxBudget)) return false;
 
       if (activeQuickFilter === '今日標案' || activeQuickFilter === '今日決標') {
+        // 今日沒有資料時，API 會改抓最近公告；此時不可再用今日日期把 fallback 全部濾掉。
+        if (isLatestFallback) return true;
         const today = getTodayInTaipei();
         return tender.publishDate === today || tender.fetchedDate === today;
       }
@@ -306,7 +314,7 @@ export default function App() {
 
       return true;
     });
-  }, [searchQuery, activeQuickFilter, tenders, advancedFilters, savedDefaultButtonName, savedConditions]);
+  }, [searchQuery, activeQuickFilter, tenders, advancedFilters, savedDefaultButtonName, savedConditions, isLatestFallback]);
 
   const trackedTenders = useMemo(() => {
     return tenders.filter(tender => trackingIds.has(getTenderRecordKey(tender)) || trackingIds.has(tender.id));
@@ -377,6 +385,7 @@ export default function App() {
         {activeTab === 'search' && (
           <div className="px-4 pt-3 text-xs text-slate-500">
             資料來源：{dataSource === 'api' ? '政府電子採購網' : '前端 mock（API 失敗時 fallback）'}
+            {isLatestFallback && '（今日尚無資料，顯示最近公告）'}
           </div>
         )}
 
