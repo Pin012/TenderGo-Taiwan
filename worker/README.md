@@ -147,8 +147,14 @@ curl "<Step 8 顯示的完整網址>/api/health"
 ```bash
 read -rsp "請貼上 ADMIN_RUN_TOKEN：" ADMIN_RUN_TOKEN; echo
 curl --get "<Step 8 顯示的完整網址>/api/admin/run-crawl" \
-  --data-urlencode "token=$ADMIN_RUN_TOKEN"
+  --data-urlencode "token=$ADMIN_RUN_TOKEN" \
+  --data-urlencode "announcementType=tender"
 ```
+
+上面會先抓「招標」。確認成功後，把最後一個參數改成
+`announcementType=award` 再執行一次，即可抓「決標」。兩類資料刻意分開
+執行，避免單次 Worker 超過 Cloudflare CPU 時間限制（錯誤 1102）。若省略
+`announcementType`，為了相容舊指令且避免單次負載過高，預設只抓招標。
 
 > `--data-urlencode` 會安全處理 token 內的特殊字元；不要把尖括號 `< >` 留在實際指令中。
 
@@ -264,9 +270,13 @@ npm run deploy
 read -rp "請貼上部署後的完整 Worker 網址（不要加結尾 /）：" WORKER_URL
 read -rsp "請貼上 ADMIN_RUN_TOKEN：" ADMIN_RUN_TOKEN; echo
 
-# 1) 先觸發一次爬蟲
+# 1) 分別觸發招標與決標爬蟲
 curl --get "$WORKER_URL/api/admin/run-crawl" \
-  --data-urlencode "token=$ADMIN_RUN_TOKEN"
+  --data-urlencode "token=$ADMIN_RUN_TOKEN" \
+  --data-urlencode "announcementType=tender"
+curl --get "$WORKER_URL/api/admin/run-crawl" \
+  --data-urlencode "token=$ADMIN_RUN_TOKEN" \
+  --data-urlencode "announcementType=award"
 
 # 2) 查最近一次抓取狀態（含筆數 + 範例欄位）
 curl --get "$WORKER_URL/api/admin/crawl-status" \
@@ -324,15 +334,15 @@ npx wrangler d1 execute tendergo-db --remote --command "PRAGMA table_info(tender
 ## J. 爬蟲現在怎麼跑？（實際程式行為）
 
 ### 1) 觸發方式
-- **排程自動跑**：由 `wrangler.toml` 的 cron 觸發（目前是每天 4 次）。
-- **手動觸發**：呼叫 `/api/admin/run-crawl?token=...`。
+- **排程自動跑**：由 `wrangler.toml` 的兩組 cron 錯開觸發；招標與決標各每天 2 次。
+- **手動觸發**：呼叫 `/api/admin/run-crawl?token=...&announcementType=tender` 或把類型改為 `award`。
 
 ### 2) 抓取流程
 1. 使用 `CRAWL_TIMEZONE` 計算抓取日期；預設為 **Asia/Taipei（台北時區）**。
 2. 使用 `CRAWL_DAYS_WINDOW` 組搜尋區間；目前預設抓「今天往前推 7 天」的日期區間，包含今天。
 3. 用瀏覽器相容 header 抓 HTML，遇到暫時性錯誤最多重試 5 次。
-4. 依序查詢並解析招標結果表格 `#tpam` 與決標結果表格 `#atm`。
-5. 寫入 D1（`INSERT OR IGNORE`，重複資料會忽略）。
+4. 每次執行只查詢一類：招標結果表格 `#tpam` 或決標結果表格 `#atm`。
+5. 每解析完一頁就立即寫入 D1（`INSERT OR IGNORE`，重複資料會忽略）；即使後續頁失敗，已完成頁面也不會遺失。
 
 ### 3) 分頁方式
 - 招標公告採用 `d-49738-p`，決標公告採用 `d-16396-p`，兩者各自從第 1 頁開始逐頁抓取。

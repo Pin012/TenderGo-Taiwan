@@ -3,7 +3,7 @@ import { cors } from 'hono/cors';
 
 import { healthRoute } from './routes/health';
 import { tenderRoute } from './routes/tenders';
-import { crawlAndStore } from './services/crawlAndStore';
+import { crawlAndStore, type CrawlSource } from './services/crawlAndStore';
 
 import type { Env } from './types';
 
@@ -75,7 +75,8 @@ app.get('/api/admin/crawl-status', async (c) => {
 
 // Admin - manual crawl trigger
 app.get('/api/admin/run-crawl', async (c) => {
-  const token = new URL(c.req.url).searchParams.get('token');
+  const searchParams = new URL(c.req.url).searchParams;
+  const token = searchParams.get('token');
 
   if (token !== c.env.ADMIN_RUN_TOKEN) {
     return c.json(
@@ -88,7 +89,19 @@ app.get('/api/admin/run-crawl', async (c) => {
     );
   }
 
-  const result = await crawlAndStore(c.env);
+  const requestedSource = searchParams.get('announcementType');
+  if (requestedSource !== null && requestedSource !== 'tender' && requestedSource !== 'award') {
+    return c.json(
+      {
+        ok: false,
+        code: 'INVALID_ANNOUNCEMENT_TYPE',
+        message: 'announcementType must be tender or award',
+      },
+      400
+    );
+  }
+
+  const result = await crawlAndStore(c.env, (requestedSource ?? 'tender') as CrawlSource);
 
   return c.json({
     ok: true,
@@ -100,9 +113,11 @@ export default {
   fetch: app.fetch,
 
   scheduled: async (
-    _event: ScheduledEvent,
+    event: ScheduledEvent,
     env: Env
   ): Promise<void> => {
-    await crawlAndStore(env);
+    // 招標與決標錯開執行，避免同一個 Worker invocation 累積過多 CPU 時間。
+    const source: CrawlSource = event.cron === '0 8,20 * * *' ? 'award' : 'tender';
+    await crawlAndStore(env, source);
   },
 };
